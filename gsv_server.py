@@ -70,84 +70,77 @@ model_loaded = False
 @app.route("/")
 def index():
     return """<!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>GPT-SoVITS TTS</title>
+<html><head><meta charset="utf-8"><title>TTS</title>
 <style>
 *{box-sizing:border-box}
-body{font-family:sans-serif;max-width:620px;margin:30px auto;padding:20px;background:#111;color:#eee}
-h2{margin:0 0 4px}
-.sub{color:#888;font-size:12px;margin-bottom:16px}
-textarea,input{width:100%;padding:10px;margin:8px 0;border-radius:6px;border:1px solid #444;background:#222;color:#eee;font-size:14px}
-textarea{resize:vertical}
-.row{display:flex;gap:8px}
-.row>*{flex:1}
-button{padding:12px 20px;border-radius:6px;border:none;font-size:15px;font-weight:bold;cursor:pointer}
+body{font-family:sans-serif;max-width:500px;margin:40px auto;padding:20px;background:#111;color:#eee}
+h1{font-size:22px;margin:0 0 16px}
+#status{color:#f44;font-size:12px;margin-bottom:8px;min-height:18px}
+textarea{width:100%;padding:12px;margin-bottom:10px;border-radius:8px;border:1px solid #444;background:#222;color:#eee;font-size:15px;resize:vertical;min-height:80px}
+.row{display:flex;gap:8px;margin-bottom:12px}
+button{padding:10px 18px;border-radius:8px;border:none;font-size:15px;font-weight:bold;cursor:pointer;flex:1}
 .btn-go{background:#4a9;color:#fff}
-.btn-go:hover{background:#5ba}
-.btn-dl{background:#666;color:#fff;font-size:13px;padding:8px 16px;display:none}
-#status{margin:10px 0;font-size:13px;color:#aaa;min-height:20px}
+.btn-go:disabled{background:#444;cursor:not-allowed}
+.btn-dl{background:#555;color:#ccc;display:none}
 .audio-box{display:none;margin-top:12px}
-audio{width:100%}
-.info{color:#888;font-size:12px;margin-top:4px}
-.q{color:#fa0;font-size:13px}
-a{color:#4af}
+audio{width:100%;margin:0}
 </style></head><body>
-<h2>GPT-SoVITS v2Pro TTS</h2>
-<div class="sub">参考语音: <span id="pt"></span> &nbsp;|&nbsp; <a id="ip" href=""></a></div>
-<textarea id="txt" rows="3" placeholder="输入要合成的文本..."></textarea>
+<h1>TTS 语音合成</h1>
+<div id="status">连接中...</div>
+<textarea id="txt" rows="3" placeholder="输入文字..."></textarea>
 <div class="row">
-  <input id="spd" value="1.0" placeholder="语速 (0.5-2.0)">
-  <input id="lang" value="中文" placeholder="语言">
+  <button class="btn-go" id="gobtn" onclick="go()" disabled>生成语音</button>
+  <button class="btn-dl" id="dbtn" onclick="dl()">下载</button>
 </div>
-<button class="btn-go" onclick="go()">生成语音</button>
-<div id="status"></div>
-<div id="qstatus" class="q"></div>
-<div class="audio-box" id="abox">
-  <audio id="au" controls></audio>
-  <div class="info"><span id="info"></span></div>
-  <button class="btn-dl" id="dbtn" onclick="downloadAudio()">下载 WAV</button>
-</div>
+<div class="audio-box" id="abox"><audio id="au" controls></audio></div>
 <script>
-let curFile="";
-fetch("/health").then(r=>r.json()).then(d=>{
-    document.getElementById("pt").textContent=d.prompt_text||"";
-    document.getElementById("ip").textContent="WIFI: "+d.lan_ip;
-    document.getElementById("ip").href="http://"+d.lan_ip+":18765";
-});
+let curFile="",connected=false,retryTimer=null;
+
+function check(){
+    fetch("/health").then(r=>r.json()).then(d=>{
+        if(d.status==="ok"&&d.model_loaded){
+            connected=true;
+            document.getElementById("status").textContent="";
+            document.getElementById("gobtn").disabled=false;
+            if(retryTimer){clearInterval(retryTimer);retryTimer=null}
+        }
+    }).catch(()=>{
+        connected=false;
+        document.getElementById("status").textContent="连接不到主人";
+        document.getElementById("gobtn").disabled=true;
+        if(!retryTimer) retryTimer=setInterval(check,3000);
+    });
+}
+check();
+
 async function go(){
-    let t=document.getElementById("txt").value,s=document.getElementById("txt").value;
-    if(!t) return;
-    let st=document.getElementById("status"), qs=document.getElementById("qstatus");
-    st.textContent="已加入队列...";
-    let body={text: t, speed: parseFloat(document.getElementById("spd").value)||1.0,
-        lang: document.getElementById("lang").value||"中文"};
-    let r=await fetch("/tts",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
-    let d=await r.json();
+    let t=document.getElementById("txt").value;
+    if(!t||!connected) return;
+    let s=document.getElementById("status"),g=document.getElementById("gobtn");
+    g.disabled=true;s.textContent="生成中...";
+    let r=await fetch("/tts",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:t})});
+    let d=r.ok?await r.json():{};
+    g.disabled=false;
+    if(d.error){s.textContent=d.error;return}
     if(d.queued){
         let jid=d.job_id;
-        qs.textContent="排队位置: "+d.queue_position;
-        // Poll until done
+        s.textContent="排队 "+d.queue_position;
         while(true){
-            await new Promise(rx=>setTimeout(rx,800));
+            await new Promise(rx=>setTimeout(rx,500));
             let p=await fetch("/queue/"+jid).then(r=>r.json());
-            if(p.position>0){qs.textContent="排队位置: "+p.position;continue}
-            if(p.done){d=p;st.textContent="";qs.textContent="";break}
+            if(p.done){d=p;break}
+            s.textContent="排队 "+p.position;
         }
     }
-    if(d.error){st.textContent="错误: "+d.error;return}
-    st.textContent=d.duration+"s | 总耗时 "+d.gen_time_s+"s";
+    s.textContent="";
     curFile=d.file;
-    document.getElementById("info").textContent=d.file;
-    let a=document.getElementById("au");
-    a.src="/audio/"+d.file+"?t="+Date.now();
+    document.getElementById("au").src="/audio/"+d.file+"?t="+Date.now();
     document.getElementById("abox").style.display="block";
-    document.getElementById("dbtn").style.display="inline-block";
-    a.play();
+    document.getElementById("dbtn").style.display="block";
+    document.getElementById("au").play();
 }
-function downloadAudio(){
-    if(curFile){
-        let a=document.createElement("a");
-        a.href="/audio/"+curFile;a.download=curFile;a.click();
-    }
+function dl(){
+    if(curFile){let a=document.createElement("a");a.href="/audio/"+curFile;a.download=curFile;a.click();}
 }
 </script></body></html>"""
 
