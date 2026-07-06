@@ -1,0 +1,8 @@
+{
+    "ref_wav": "voice/cn-man1-5.wav",
+    "prompt_text": "刚锻炼结束，今天刚练了一个胸啊，胸肌",
+    "prompt_lang": "中文",
+    "speed": 0.9,
+    "top_p": 0.8,
+    "temperature": 0.8
+}
