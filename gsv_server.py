@@ -73,75 +73,61 @@ def index():
 <html><head><meta charset="utf-8"><title>TTS</title>
 <style>
 *{box-sizing:border-box}
-body{font-family:sans-serif;max-width:500px;margin:40px auto;padding:20px;background:#111;color:#eee}
-h1{font-size:22px;margin:0 0 16px}
-#status{color:#f44;font-size:12px;margin-bottom:8px;min-height:18px}
-textarea{width:100%;padding:12px;margin-bottom:10px;border-radius:8px;border:1px solid #444;background:#222;color:#eee;font-size:15px;resize:vertical;min-height:80px}
-.row{display:flex;gap:8px;margin-bottom:12px}
-button{padding:10px 18px;border-radius:8px;border:none;font-size:15px;font-weight:bold;cursor:pointer;flex:1}
+body{font-family:monospace;max-width:400px;margin:0 auto;padding:20px;background:#111;color:#eee}
+.ascii{color:#4a9;text-align:center;font-size:13px;line-height:1.15;margin-bottom:10px;white-space:pre;user-select:none}
+#status{color:#f44;font-size:11px;text-align:center;margin-bottom:10px;min-height:15px}
+textarea{width:100%;padding:10px;margin-bottom:8px;border-radius:6px;border:1px solid #444;background:#222;color:#eee;font-size:14px;resize:vertical;min-height:70px}
+.spd-row{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.spd-row label{font-size:13px;color:#aaa;white-space:nowrap}
+.spd-row input{flex:1;padding:6px 8px;border-radius:4px;border:1px solid #444;background:#222;color:#eee;font-size:13px}
+.btn-row{display:flex;gap:8px;margin-bottom:10px}
+button{padding:10px 18px;border-radius:6px;border:none;font-size:14px;font-weight:bold;cursor:pointer;flex:1}
 .btn-go{background:#4a9;color:#fff}
 .btn-go:disabled{background:#444;cursor:not-allowed}
 .btn-dl{background:#555;color:#ccc;display:none}
-.audio-box{display:none;margin-top:12px}
-audio{width:100%;margin:0}
+.audio-box{display:none}
+audio{width:100%}
 </style></head><body>
-<h1>TTS 语音合成</h1>
+<div class="ascii">H       H     III  N       N  K    K I   N      N
+H       H      I    N N  N  K   K  I   NN   N
+HHHH       I    N  N N  KK     I   N N  N
+H       H      I    N   NN  K   K  I   N   N N
+H       H     III   N     N  K     K I   N      N</div>
 <div id="status">连接中...</div>
-<textarea id="txt" rows="3" placeholder="输入文字..."></textarea>
-<div class="row">
+<textarea id="txt" rows="2" placeholder="输入文字..."></textarea>
+<div class="spd-row">
+  <label>速度：</label>
+  <input id="spd" value="1.0" placeholder="1.0">
+</div>
+<div class="btn-row">
   <button class="btn-go" id="gobtn" onclick="go()" disabled>生成语音</button>
   <button class="btn-dl" id="dbtn" onclick="dl()">下载</button>
 </div>
 <div class="audio-box" id="abox"><audio id="au" controls></audio></div>
 <script>
-let curFile="",connected=false,retryTimer=null;
-
-function check(){
+let cur="",ok=false,tmr=null;
+function chk(){
     fetch("/health").then(r=>r.json()).then(d=>{
-        if(d.status==="ok"&&d.model_loaded){
-            connected=true;
-            document.getElementById("status").textContent="";
-            document.getElementById("gobtn").disabled=false;
-            if(retryTimer){clearInterval(retryTimer);retryTimer=null}
-        }
-    }).catch(()=>{
-        connected=false;
-        document.getElementById("status").textContent="连接不到主人";
-        document.getElementById("gobtn").disabled=true;
-        if(!retryTimer) retryTimer=setInterval(check,3000);
-    });
+        if(d.status==="ok"&&d.model_loaded){ok=true;document.getElementById("status").textContent="";document.getElementById("gobtn").disabled=false;if(tmr){clearInterval(tmr);tmr=null}}
+    }).catch(()=>{ok=false;document.getElementById("status").textContent="连接不到主人";document.getElementById("gobtn").disabled=true;if(!tmr)tmr=setInterval(chk,3000)});
 }
-check();
-
+chk();
 async function go(){
-    let t=document.getElementById("txt").value;
-    if(!t||!connected) return;
-    let s=document.getElementById("status"),g=document.getElementById("gobtn");
-    g.disabled=true;s.textContent="生成中...";
-    let r=await fetch("/tts",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:t})});
-    let d=r.ok?await r.json():{};
+    let t=document.getElementById("txt").value,s=parseFloat(document.getElementById("spd").value)||1;
+    if(!t||!ok)return;
+    let e=document.getElementById("status"),g=document.getElementById("gobtn");
+    g.disabled=true;e.textContent="生成中...";
+    let r=await fetch("/tts",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:t,speed:s})});
+    let d=await r.json();
     g.disabled=false;
-    if(d.error){s.textContent=d.error;return}
-    if(d.queued){
-        let jid=d.job_id;
-        s.textContent="排队 "+d.queue_position;
-        while(true){
-            await new Promise(rx=>setTimeout(rx,500));
-            let p=await fetch("/queue/"+jid).then(r=>r.json());
-            if(p.done){d=p;break}
-            s.textContent="排队 "+p.position;
-        }
-    }
-    s.textContent="";
-    curFile=d.file;
+    if(d.error){e.textContent=d.error;return}
+    if(d.queued){let j=d.job_id;e.textContent="排队 "+d.queue_position;while(true){await new Promise(rx=>setTimeout(rx,500));let p=await fetch("/queue/"+jid).then(r=>r.json());if(p.done){d=p;break};e.textContent="排队 "+p.position}}
+    e.textContent="";cur=d.file;
     document.getElementById("au").src="/audio/"+d.file+"?t="+Date.now();
-    document.getElementById("abox").style.display="block";
-    document.getElementById("dbtn").style.display="block";
+    document.getElementById("abox").style.display="block";document.getElementById("dbtn").style.display="block";
     document.getElementById("au").play();
 }
-function dl(){
-    if(curFile){let a=document.createElement("a");a.href="/audio/"+curFile;a.download=curFile;a.click();}
-}
+function dl(){if(cur){let a=document.createElement("a");a.href="/audio/"+cur;a.download=cur;a.click()}}
 </script></body></html>"""
 
 # ---- API Routes ----
