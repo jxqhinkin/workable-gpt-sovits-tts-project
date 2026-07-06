@@ -1,55 +1,61 @@
 # GPT-SoVITS v2Pro TTS Project
 
-Zero-shot voice cloning with GPU acceleration.
+Zero-shot voice cloning with GPU acceleration. Web UI + multi-user login + ASR.
 
 ## Quick Start
 
 ```bash
-# 1. Create venv
+# 1. Create venv + install
 python3.10 -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
 .venv\Scripts\pip install torch torchvision torchaudio -f https://mirrors.aliyun.com/pytorch-wheels/cu121
+.venv\Scripts\pip install flask openai-whisper
 
 # 2. Download pretrained models (manual, ~2GB total)
 #    Place in: GPT_SoVITS/pretrained_models/
-#    Required:
-#      chinese-hubert-base/         (from ModelScope)
-#      chinese-roberta-wwm-ext-large/  (from HF mirror)
-#      s1v3.ckpt                   (GPT model)
-#      v2Pro/s2Gv2Pro.pth          (SoVITS decoder)
-#      sv/pretrained_eres2netv2w24s4ep4.ckpt  (speaker verifier)
+#    Required: chinese-hubert-base/ chinese-roberta-wwm-ext-large/
+#              s1v3.ckpt v2Pro/s2Gv2Pro.pth sv/*.ckpt
 
-# 3. Add your voice
-#    Put audio in voice/ folder
+# 3. Add your voice → voice/ folder
 #    Trim: python voice/trim.py voice/your-file.mp3 0 5
-#    Edit config.json with your prompt_text
+#    Edit config.json: ref_wav + prompt_text
 
-# 4. Start
+# 4. Edit users.json (default: admin/hinkin123)
+# 5. Start
 一键启动.bat
 ```
 
 ## Web UI
 
-`http://localhost:18765` — type text, click generate.
+`http://localhost:18765` → login → type text → generate → download.
+
+## Features
+
+- GPU-accelerated voice cloning (1-8s)
+- Multi-user login with private output folders
+- Whisper ASR to auto-transcribe reference audio
+- Voice library with auto-duration filter (3-10s only)
+- Request queue for concurrent access
+- Instant LAN access (same WiFi)
 
 ## Files
 
 | File | Purpose |
 |------|---------|
-| `config.json` | prompt_text, ref_wav, speed |
-| `voice/` | Reference audio + trim tool |
-| `output/` | Generated WAV files |
+| `config.json` | Default voice + prompt_text |
+| `users.json` | User accounts & passwords |
+| `voice/` | Reference audio + trim.py |
+| `output/{user}/` | Per-user generated files |
+| `gsv_server.py` | Flask API + Web UI |
 | `一键启动.bat` | One-click launcher |
 
-## Speed
+## API
 
-| Model | GPU Time | VRAM |
-|-------|----------|------|
-| v2Pro | 1-8s | ~400MB |
-| Confucius4 | 134s | ~400MB |
+`POST /tts` `{"text":"你好"}` (cookie auth required)
 
 ## Notes
 
-- `prompt_text` MUST exactly match what's spoken in `ref_wav`
-- 3-5 second clips work best for zero-shot
-- 16kHz, mono WAV required for reference audio
+- `prompt_text` MUST match spoken words in `ref_wav`
+- 3-5s clips best for zero-shot
+- 16kHz mono WAV recommended
+- Edit `users.json` to add/remove users
