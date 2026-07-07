@@ -46,15 +46,16 @@ def user_dir():
 def resolve_path(p):
     return p if os.path.isabs(p) else os.path.join(now_dir, p)
 
-# ---- Request queue ----
-req_queue = queue.Queue()
+# ---- Request queue (priority: 0=桌面宠物最高, 9=网页普通) ----
+req_queue = queue.PriorityQueue()
+queue_counter = 0
 queue_lock = threading.Lock()
 job_results = {}
 
 def worker():
-    """Single-threaded GPU worker. Processes one TTS request at a time."""
+    """Single-threaded GPU worker. Processes highest-priority TTS request first."""
     while True:
-        job_id, params, user = req_queue.get()
+        pri, seq, job_id, params, user = req_queue.get()
         try:
             t0 = time.time()
             result = list(get_tts_wav(**params))
@@ -391,7 +392,10 @@ def queue_status(job_id):
         if result.get("ok"):
             return jsonify({"done": True, **result})
         return jsonify({"done": True, "error": result.get("error", "unknown")})
-    pos = sum(1 for j in list(req_queue.queue) if j[0] != job_id)
+    pos = 0
+    for item in list(req_queue.queue):
+        if item[2] != job_id:  # job_id is at index 2 in the tuple
+            pos += 1
     return jsonify({"done": False, "position": pos + 1})
 
 @app.route("/tts", methods=["POST"])
@@ -433,13 +437,60 @@ def tts():
     
     job_id = datetime.datetime.now().strftime("%H%M%S%f")[:11]
     job_results[job_id] = None
+    global queue_counter
+    with queue_lock:
+        queue_counter += 1
+        seq = queue_counter
     queue_size = req_queue.qsize()
-    req_queue.put((job_id, params, user))
+    req_queue.put((9, seq, job_id, params, user))
     
     return jsonify({
         "queued": True, "job_id": job_id,
         "queue_position": queue_size + 1,
     })
+
+@app.route("/tts", methods=["GET"])
+def tts_get():
+    """Desktop pet endpoint: GET request, returns raw WAV. Priority=0 (最高)."""
+    text = request.args.get("text", "").strip()
+    if not text:
+        return "no text", 400
+    
+    text_lang = request.args.get("text_lang") or CONFIG["prompt_lang"]
+    text_lang = WHISPER_LANGS.get(text_lang, text_lang)  # zh -> 中文
+    speed = float(request.args.get("speed") or CONFIG["speed"])
+    ref_audio = request.args.get("ref_audio_path") or CONFIG["ref_wav"]
+    prompt_lang = request.args.get("prompt_lang") or CONFIG["prompt_lang"]
+    prompt_lang = WHISPER_LANGS.get(prompt_lang, prompt_lang)  # zh -> 中文
+    prompt_text = request.args.get("prompt_text") or CONFIG["prompt_text"]
+    
+    rw = resolve_path(ref_audio) if ref_audio else resolve_path(CONFIG["ref_wav"])
+    
+    params = {
+        "ref_wav_path": rw, "prompt_text": prompt_text,
+        "prompt_language": prompt_lang, "text": text,
+        "text_language": text_lang, "speed": speed,
+        "top_p": CONFIG["top_p"], "temperature": CONFIG["temperature"],
+    }
+    
+    job_id = datetime.datetime.now().strftime("%H%M%S%f")[:11]
+    job_results[job_id] = None
+    global queue_counter
+    with queue_lock:
+        queue_counter += 1
+        seq = queue_counter
+    req_queue.put((0, seq, job_id, params, "pet"))
+    
+    # Block until done
+    while job_id not in job_results or job_results[job_id] is None:
+        time.sleep(0.1)
+    result = job_results.pop(job_id)
+    
+    if result.get("ok"):
+        fp = os.path.join(now_dir, "output", "pet", result["file"])
+        if os.path.exists(fp):
+            return send_file(fp, mimetype="audio/wav")
+    return "TTS failed: " + str(result.get("error", "unknown")), 500
 
 if __name__ == "__main__":
     os.makedirs(os.path.join(now_dir, "output"), exist_ok=True)
