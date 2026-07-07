@@ -493,10 +493,12 @@ def tts_get():
     return "TTS failed: " + str(result.get("error", "unknown")), 500
 
 if __name__ == "__main__":
+    import logging
+    log = logging.getLogger('werkzeug')
+    log.setLevel(logging.ERROR)
     os.makedirs(os.path.join(now_dir, "output"), exist_ok=True)
     change_gpt_weights(gpt_path=GPT_PATH)
     change_sovits_weights(sovits_path=SOVITS_PATH)
     model_loaded = True
     worker_thread.start()
-    print(f"Ready! http://localhost:18765", flush=True)
     app.run(host="0.0.0.0", port=18765, debug=False)

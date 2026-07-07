@@ -2,6 +2,7 @@
 # 在 voice/ 目录下运行:
 #   python trim.py cn-man1-full.mp3 1 5          → 自动命名
 #   python trim.py cn-man1-full.mp3 2 6 my.wav   → 自定义名称
+#   python trim.py cn-man1-full.mp3 1 5 --denoise → 裁剪+降噪
 
 import sys, os, subprocess, shutil
 
@@ -24,7 +25,7 @@ def find_ffmpeg():
 
 FFMPEG = find_ffmpeg()
 
-def trim(input_path, start, duration, output_path=None):
+def trim(input_path, start, duration, output_path=None, denoise_flag=False):
     # 默认输出名
     if not output_path:
         base = os.path.splitext(os.path.basename(input_path))[0]
@@ -66,7 +67,14 @@ def trim(input_path, start, duration, output_path=None):
     os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
     
     cmd = [FFMPEG, "-y", "-i", input_path, "-ss", str(start_s), "-t", str(dur_s),
-           "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", output_path]
+           "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le"]
+    
+    # Add denoise flag
+    if denoise_flag:
+        cmd.insert(-4, "-af")
+        cmd.insert(-4, "afftdn=nr=25:tn=1,highpass=f=80")
+    
+    cmd.append(output_path)
     
     result = subprocess.run(cmd, capture_output=True)
     
@@ -83,6 +91,7 @@ if __name__ == "__main__":
         print("在 voice/ 目录下运行:")
         print("  python trim.py cn-man1-full.mp3 1 5")
         print("  python trim.py cn-man1-full.mp3 2 6 my.wav")
+        print("  python trim.py cn-man1-full.mp3 1 5 --denoise")
         sys.exit(1)
     
     if not FFMPEG:
@@ -90,4 +99,9 @@ if __name__ == "__main__":
         print("  下载: https://www.gyan.dev/ffmpeg/builds/")
         sys.exit(1)
     
-    trim(*sys.argv[1:5])
+    args = sys.argv[1:5]
+    denoise_flag = "--denoise" in sys.argv
+    if len(args) == 3:
+        trim(args[0], args[1], args[2], denoise_flag=denoise_flag)
+    else:
+        trim(args[0], args[1], args[2], args[3], denoise_flag=denoise_flag)
